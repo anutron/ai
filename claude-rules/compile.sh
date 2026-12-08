@@ -99,8 +99,17 @@ compile_scope() {
   echo "" >> "$output"
 }
 
+# shasum ships with macOS (and Git Bash); many Linux systems only have sha256sum.
+sha256_files() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$@"
+  else
+    sha256sum "$@"
+  fi
+}
+
 save_checksums() {
-  shasum -a 256 "$DIST/global.md" "$DIST/project.md" > "$CHECKSUMS"
+  sha256_files "$DIST/global.md" "$DIST/project.md" > "$CHECKSUMS"
 }
 
 resolve_variables() {
@@ -136,7 +145,10 @@ $key=$val"
   # Replace all {{VAR}} in file
   while IFS='=' read -r vname vval; do
     [ -z "$vname" ] && continue
-    sed -i '' "s|{{${vname}}}|${vval}|g" "$file"
+    # -i.bak works on both BSD (macOS) and GNU (Linux, Git Bash) sed;
+    # bare -i '' is BSD-only and makes GNU sed treat the script as a filename.
+    sed -i.bak "s|{{${vname}}}|${vval}|g" "$file"
+    rm -f "$file.bak"
   done <<< "$all_vars"
 }
 
@@ -165,7 +177,7 @@ check_target() {
   expected=$(grep "$(basename "$dist_file")" "$CHECKSUMS" 2>/dev/null | awk '{print $1}')
   [ -z "$expected" ] && return 0
 
-  actual=$(shasum -a 256 "$dist_file" | awk '{print $1}')
+  actual=$(sha256_files "$dist_file" | awk '{print $1}')
 
   if [ "$expected" != "$actual" ]; then
     echo ""
